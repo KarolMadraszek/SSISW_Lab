@@ -257,8 +257,7 @@ public class SellerAgent extends Agent {
                                     carToSell.getId());
 
                             System.out.println(
-                                    "["
-                                            + getLocalName()
+                                    "[" + getLocalName()
                                             + "] Sprzedano: "
                                             + carToSell.getId()
                                             + " dla "
@@ -296,7 +295,7 @@ public class SellerAgent extends Agent {
 
                             if (reservation != null
                                     && reservation.buyer.equals(
-                                            msg.getSender().getLocalName())) {
+                                    msg.getSender().getLocalName())) {
 
                                 reservations.remove(
                                         requestedCarId);
