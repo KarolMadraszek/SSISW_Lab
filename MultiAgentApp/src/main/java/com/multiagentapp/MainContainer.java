@@ -23,6 +23,13 @@ public class MainContainer {
                 seller.start();
             }
 
+            AgentController advisor = mainContainer.createNewAgent(
+                    "AdvisorAgent",
+                    AdvisorAgent.class.getName(),
+                    null
+            );
+            advisor.start();
+
             AgentController sniffer = mainContainer.createNewAgent(
                     "Sniffer", "jade.tools.sniffer.Sniffer", new Object[]{"*"});
             sniffer.start();

@@ -7,10 +7,8 @@ import jade.domain.FIPAAgentManagement.DFAgentDescription;
 import jade.domain.FIPAAgentManagement.ServiceDescription;
 import jade.lang.acl.ACLMessage;
 
-import java.util.HashMap;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Map;
+import java.io.IOException;
+import java.util.*;
 
 public class SellerAgent extends Agent {
     private static final long RESERVATION_TIME = 5000;
@@ -52,6 +50,61 @@ public class SellerAgent extends Agent {
                 ACLMessage msg = receive();
                 if (msg != null) {
                     if (msg.getPerformative() == ACLMessage.CFP) {
+
+                        if ("ADVISOR_ALL".equals(msg.getContent())) {
+
+                            List<Car> availableCars = new ArrayList<>();
+
+                            synchronized (inventory) {
+
+                                // Usuwanie wygasłych rezerwacji
+                                long now = System.currentTimeMillis();
+
+                                Iterator<Map.Entry<String, Reservation>> iterator =
+                                        reservations.entrySet().iterator();
+
+                                while (iterator.hasNext()) {
+                                    Map.Entry<String, Reservation> entry = iterator.next();
+
+                                    if (entry.getValue().expiresAt <= now) {
+                                        iterator.remove();
+                                    }
+                                }
+
+                                // Pobranie wszystkich dostępnych samochodów
+                                for (Car car : inventory) {
+                                    if (!reservations.containsKey(car.getId())) {
+                                        availableCars.add(car);
+                                    }
+                                }
+                            }
+
+                            // Wysłanie każdego samochodu jako osobnej oferty
+                            for (Car car : availableCars) {
+                                ACLMessage reply = msg.createReply();
+
+                                reply.setPerformative(ACLMessage.PROPOSE);
+                                try {
+                                    reply.setContentObject(car);
+                                } catch (IOException e) {
+                                    throw new RuntimeException(e);
+                                }
+
+                                send(reply);
+                            }
+
+                            // Informacja, że sprzedawca zakończył wysyłanie ofert
+                            ACLMessage end = msg.createReply();
+
+                            end.setPerformative(ACLMessage.INFORM);
+                            end.setContent("END");
+
+                            send(end);
+
+                        }
+                        else {
+                        // Tutaj pozostaje Twoja dotychczasowa obsługa CFP
+
                         ACLMessage reply = msg.createReply();
 
                         int minRequiredYear = 1975;
@@ -120,7 +173,7 @@ public class SellerAgent extends Agent {
                         }
 
                         send(reply);
-
+                    }
                     } else if (msg.getPerformative() == ACLMessage.ACCEPT_PROPOSAL) {
                         String requestedCarId = msg.getContent();
                         Car carToReserve = null;
