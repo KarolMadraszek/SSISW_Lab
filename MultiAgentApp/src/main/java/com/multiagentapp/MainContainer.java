@@ -24,10 +24,7 @@ public class MainContainer {
             }
 
             AgentController advisor = mainContainer.createNewAgent(
-                    "AdvisorAgent",
-                    AdvisorAgent.class.getName(),
-                    null
-            );
+                    "AdvisorAgent", AdvisorAgent.class.getName(), null);
             advisor.start();
 
             AgentController sniffer = mainContainer.createNewAgent(

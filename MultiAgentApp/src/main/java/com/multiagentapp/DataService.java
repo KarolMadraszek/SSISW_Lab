@@ -120,16 +120,14 @@ public class DataService {
         if (src == null || !src.isObject()) return;
 
         String typPojazdu = getFirstText(src, "SAMOCHÓD OSOBOWY", "typPojazdu");
-        if (!typPojazdu.toUpperCase().contains("SAMOCHÓD")) {
+        if (!typPojazdu.toUpperCase().contains("SAMOCHÓD OSOBOWY")) {
             return;
         }
 
+        String id = getFirstText(src, "", "id");
         String marka = getFirstText(src, "Nieznana", "marka");
         String model = getFirstText(src, "Model", "model");
-
-        String[] bodyTypes = {"SUV", "sedan", "hatchback", "kombi"};
-        String fallbackBody = bodyTypes[Math.abs(marka.hashCode() + model.hashCode()) % bodyTypes.length];
-        String nadwozie = getFirstText(src, fallbackBody, "typNadwozia");
+        String nadwozie = resolveBodyType(src, marka, model, id);
 
         String paliwo = getFirstText(src, "benzyna", "rodzajPaliwa").toLowerCase();
         int pojemnosc = parseIntSafe(getFirstText(src, "1998", "pojemnoscSilnika"), 1998);
@@ -137,6 +135,33 @@ public class DataService {
         int moc = parseIntSafe(getFirstText(src, "150", "moc"), 150);
 
         list.add(new Car(null, marka, model, nadwozie, paliwo, pojemnosc, rok, 0.0, 0.0, moc, null));
+    }
+
+    private static String resolveBodyType(JsonNode src, String marka, String model, String id) {
+        String rawBody = getFirstText(src, "", "typNadwozia", "typ_nadwozia", "nadwozie");
+        if (!rawBody.isBlank() && !rawBody.equalsIgnoreCase("null")) {
+            return rawBody.trim();
+        }
+
+        String combined = (marka + " " + model).toUpperCase(Locale.ROOT);
+        if (combined.contains("RAV4") || combined.contains("TUCSON") || combined.contains("SPORTAGE")
+                || combined.contains("QASHQAI") || combined.contains("TIGUAN") || combined.contains("GRAND CHEROKEE")
+                || combined.contains("KODIAQ") || combined.contains("X5") || combined.contains("GLC")) {
+            return "SUV";
+        }
+        if (combined.contains("OCTAVIA") || combined.contains("PASSAT") || combined.contains("AVENSIS")
+                || combined.contains("MONDEO") || combined.contains("A4") || combined.contains("V60")) {
+            return "kombi";
+        }
+        if (combined.contains("COROLLA") || combined.contains("GOLF") || combined.contains("FOCUS")
+                || combined.contains("ASTRA") || combined.contains("YARIS") || combined.contains("FABIA")) {
+            return "hatchback";
+        }
+
+        String[] fallbackTypes = {"SUV", "sedan", "hatchback", "kombi"};
+        String seedKey = (id != null && !id.isBlank()) ? id : (marka + model);
+        int idx = Math.floorMod(seedKey.hashCode(), fallbackTypes.length);
+        return fallbackTypes[idx];
     }
 
     private static String readFileAsString() throws Exception {
