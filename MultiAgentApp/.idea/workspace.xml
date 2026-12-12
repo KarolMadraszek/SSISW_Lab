@@ -5,13 +5,13 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="cd1e100a-0013-4942-80c3-a81a897bdc4e" name="Changes" comment="">
+      <change afterPath="$PROJECT_DIR$/src/main/java/com/multiagentapp/NegotiationPayload.java" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/src/main/java/com/multiagentapp/NegotiatorAgent.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/APDescription.txt" beforeDir="false" afterPath="$PROJECT_DIR$/APDescription.txt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/MTPs-Main-Container.txt" beforeDir="false" afterPath="$PROJECT_DIR$/MTPs-Main-Container.txt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/multiagentapp/AdvisorAgent.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/multiagentapp/AdvisorAgent.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/main/java/com/multiagentapp/BuyerAgent.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/multiagentapp/BuyerAgent.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/multiagentapp/DataService.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/multiagentapp/DataService.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/main/java/com/multiagentapp/MainContainer.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/multiagentapp/MainContainer.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/java/com/multiagentapp/SellerAgent.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/multiagentapp/SellerAgent.java" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />

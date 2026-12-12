@@ -122,13 +122,13 @@ public class BuyerAgent extends Agent {
 
                 while (!recommendedQueue.isEmpty()) {
                     Car recCar = recommendedQueue.poll();
-                    double totalCost = recCar.getCena() + recCar.getKosztDodatkowy();
+                    double minPossibleTotalCost = Math.round(recCar.getCena() * 0.85) + recCar.getKosztDodatkowy();
 
-                    if (totalCost > budget) {
+                    if (minPossibleTotalCost > budget) {
                         synchronized (System.out) {
                             System.out.println("[" + getLocalName() + "] Pomijam rekomendację " + recCar.getId()
-                                    + " — przekracza pozostały budżet (" + Math.round(budget) + " PLN < "
-                                    + Math.round(totalCost) + " PLN).");
+                                    + " — nawet po maksymalnym rabacie 15% przekracza budżet ("
+                                    + Math.round(budget) + " PLN < " + Math.round(minPossibleTotalCost) + " PLN).");
                         }
                         continue;
                     }
@@ -142,7 +142,7 @@ public class BuyerAgent extends Agent {
                                 + ") od " + recCar.getSprzedawca());
                     }
 
-                    executeReservationAndPurchase(recCar, sellerAid, totalCost, convId);
+                    executeNegotiationAndPurchase(recCar, sellerAid, convId);
                     return;
                 }
 
@@ -200,7 +200,7 @@ public class BuyerAgent extends Agent {
             }
 
             if (bestCar != null && bestSeller != null) {
-                executeReservationAndPurchase(bestCar, bestSeller, bestTotalCost, convId);
+                executeNegotiationAndPurchase(bestCar, bestSeller, convId);
             } else {
                 failedRounds++;
                 synchronized (System.out) {
@@ -213,7 +213,28 @@ public class BuyerAgent extends Agent {
         }
     }
 
-    private void executeReservationAndPurchase(Car car, AID seller, double totalCost, String convId) {
+    private void executeNegotiationAndPurchase(Car car, AID seller, String convId) {
+        Double negotiatedPrice = negotiateWithAgent(car, seller);
+        if (negotiatedPrice == null) {
+            failedRounds++;
+            synchronized (System.out) {
+                System.out.println("--- [" + getLocalName() + "] Negocjacje dla " + car.getId()
+                        + " nie powiodły się — rezygnuję z zakupu tego auta.");
+            }
+            return;
+        }
+
+        double finalTotalCost = negotiatedPrice + car.getKosztDodatkowy();
+        if (finalTotalCost > budget) {
+            failedRounds++;
+            synchronized (System.out) {
+                System.out.println("--- [" + getLocalName() + "] Cena po negocjacjach ("
+                        + Math.round(finalTotalCost) + " PLN) nadal przekracza budżet ("
+                        + Math.round(budget) + " PLN).");
+            }
+            return;
+        }
+
         MessageTemplate mt = MessageTemplate.and(
                 MessageTemplate.MatchConversationId(convId),
                 MessageTemplate.MatchSender(seller)
@@ -240,14 +261,19 @@ public class BuyerAgent extends Agent {
             ACLMessage confirmReply = blockingReceive(mt, 2000);
             if (confirmReply != null && confirmReply.getPerformative() == ACLMessage.INFORM) {
                 purchasedCount++;
-                budget -= totalCost;
+                budget -= finalTotalCost;
                 failedRounds = 0;
+
+                double discount = car.getCena() - negotiatedPrice;
 
                 synchronized (System.out) {
                     System.out.println("+++ [" + getLocalName() + "] Kupiono (" + purchasedCount + "/"
                             + TARGET_PURCHASES + "): " + car.getId() + " " + car.getMarka() + " " + car.getModel()
-                            + " za " + Math.round(totalCost) + " PLN | Pozostały budżet: "
-                            + Math.round(budget) + " PLN");
+                            + " | Cena kat.: " + Math.round(car.getCena())
+                            + " PLN -> Po negocjacjach: " + Math.round(negotiatedPrice)
+                            + " PLN (rabat: " + Math.round(discount) + " PLN)"
+                            + " | Razem z opłatami: " + Math.round(finalTotalCost)
+                            + " PLN | Pozostały budżet: " + Math.round(budget) + " PLN");
                 }
 
                 Map<String, Object> tx = new HashMap<>();
@@ -256,12 +282,15 @@ public class BuyerAgent extends Agent {
                 tx.put("carId", car.getId());
                 tx.put("marka", car.getMarka());
                 tx.put("model", car.getModel());
-                tx.put("cena", car.getCena());
+                tx.put("cenaKatalogowa", car.getCena());
+                tx.put("cenaWynegocjowana", negotiatedPrice);
+                tx.put("rabat", discount);
                 tx.put("kosztDodatkowy", car.getKosztDodatkowy());
-                tx.put("totalCost", totalCost);
+                tx.put("totalCost", finalTotalCost);
                 tx.put("remainingBudget", budget);
                 tx.put("timestamp", new Date());
                 DataService.sendToElastic("transactions", UUID.randomUUID().toString(), tx);
+
             } else if (confirmReply != null) {
                 synchronized (System.out) {
                     System.out.println("--- [" + getLocalName() + "] Zakup nieudany (" + car.getId()
@@ -273,6 +302,65 @@ public class BuyerAgent extends Agent {
                 System.out.println("--- [" + getLocalName() + "] Nie udało się zarezerwować " + car.getId()
                         + ": " + reserveReply.getContent());
             }
+        }
+    }
+
+    private Double negotiateWithAgent(Car car, AID seller) {
+        try {
+            DFAgentDescription template = new DFAgentDescription();
+            ServiceDescription sd = new ServiceDescription();
+            sd.setType("car-negotiator");
+            template.addServices(sd);
+
+            DFAgentDescription[] negotiators = DFService.search(this, template);
+            if (negotiators.length == 0) {
+                return car.getCena();
+            }
+
+            double catalogPrice = car.getCena();
+            double maxAffordableCarPrice = Math.max(0.0, budget - car.getKosztDodatkowy());
+            if (maxAffordableCarPrice <= 0.0) {
+                return null;
+            }
+
+            double initialDiscount = 0.10 + (0.15 * rand.nextDouble());
+            double initialOffer = Math.round(catalogPrice * (1.0 - initialDiscount));
+
+            double maxWillingFactor = 0.80 + (0.20 * rand.nextDouble());
+            double maxBuyerPrice = Math.min(Math.round(catalogPrice * maxWillingFactor), maxAffordableCarPrice);
+
+            if (initialOffer > maxBuyerPrice) {
+                initialOffer = maxBuyerPrice;
+            }
+
+            NegotiationPayload request = new NegotiationPayload(
+                    car.getId(), seller.getLocalName(), getLocalName(),
+                    catalogPrice, initialOffer, maxBuyerPrice, 1, 3
+            );
+
+            String convId = "buyer-neg-" + UUID.randomUUID();
+            ACLMessage msg = new ACLMessage(ACLMessage.REQUEST);
+            msg.addReceiver(negotiators[0].getName());
+            msg.setConversationId(convId);
+            msg.setContentObject(request);
+            send(msg);
+
+            MessageTemplate mt = MessageTemplate.and(
+                    MessageTemplate.MatchConversationId(convId),
+                    MessageTemplate.MatchSender(negotiators[0].getName())
+            );
+
+            ACLMessage reply = blockingReceive(mt, 10000);
+            if (reply != null && reply.getPerformative() == ACLMessage.INFORM) {
+                NegotiationPayload result = (NegotiationPayload) reply.getContentObject();
+                if (result.isAccepted()) {
+                    return result.getOfferedPrice();
+                }
+            }
+            return null;
+        } catch (Exception e) {
+            e.printStackTrace();
+            return null;
         }
     }
 }
