@@ -89,6 +89,7 @@ public class BuyerAgent extends Agent {
                 List<Car> topCars = (List<Car>) response.getContentObject();
                 recommendedQueue.clear();
                 recommendedQueue.addAll(topCars);
+                ReputationAndTrendHelper.reorderRecommendedQueueByReputation(this, recommendedQueue);
 
                 synchronized (System.out) {
                     System.out.println("[" + getLocalName() + "] Odebrano TOP " + topCars.size()
@@ -172,9 +173,11 @@ public class BuyerAgent extends Agent {
             cfp.setContent(String.valueOf(minYear));
             send(cfp);
 
+            Map<String, Double> sellerReputations = ReputationAndTrendHelper.fetchSellerReputations(this);
             Car bestCar = null;
             AID bestSeller = null;
             double bestTotalCost = Double.MAX_VALUE;
+            double bestEffectiveCost = Double.MAX_VALUE;
             MessageTemplate mt = MessageTemplate.MatchConversationId(convId);
 
             for (int i = 0; i < result.length; i++) {
@@ -189,9 +192,13 @@ public class BuyerAgent extends Agent {
                         continue;
                     }
 
-                    if (totalCost < bestTotalCost ||
-                            (Double.compare(totalCost, bestTotalCost) == 0 &&
-                                    (bestCar == null || offeredCar.getCena() < bestCar.getCena()))) {
+                    double effectiveCost = ReputationAndTrendHelper.computeEffectiveCost(offeredCar, sellerReputations);
+                    if (effectiveCost < bestEffectiveCost ||
+                            (Double.compare(effectiveCost, bestEffectiveCost) == 0 &&
+                                    (totalCost < bestTotalCost ||
+                                            (Double.compare(totalCost, bestTotalCost) == 0 &&
+                                                    (bestCar == null || offeredCar.getCena() < bestCar.getCena()))))) {
+                        bestEffectiveCost = effectiveCost;
                         bestTotalCost = totalCost;
                         bestCar = offeredCar;
                         bestSeller = reply.getSender();
@@ -200,6 +207,7 @@ public class BuyerAgent extends Agent {
             }
 
             if (bestCar != null && bestSeller != null) {
+                ReputationAndTrendHelper.logOfferChoice(this, bestCar, sellerReputations);
                 executeNegotiationAndPurchase(bestCar, bestSeller, convId);
             } else {
                 failedRounds++;
@@ -290,6 +298,10 @@ public class BuyerAgent extends Agent {
                 tx.put("remainingBudget", budget);
                 tx.put("timestamp", new Date());
                 DataService.sendToElastic("transactions", UUID.randomUUID().toString(), tx);
+
+                int rating = ReputationAndTrendHelper.computeTransactionRating(car, negotiatedPrice, rand);
+                ReputationAndTrendHelper.submitSellerRating(this, seller.getLocalName(), car, negotiatedPrice, rating);
+                ReputationAndTrendHelper.notifyTrendAgent(this, seller.getLocalName(), car, negotiatedPrice, finalTotalCost);
 
             } else if (confirmReply != null) {
                 synchronized (System.out) {
