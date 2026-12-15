@@ -15,6 +15,7 @@ public class SellerAgent extends Agent {
     private static final long RESERVATION_TIME = 5000;
     private List<Car> inventory;
     private final Map<String, Reservation> reservations = new HashMap<>();
+    private final ReturnManager returnManager = new ReturnManager();
 
     private static class Reservation {
         private final String buyer;
@@ -56,6 +57,10 @@ public class SellerAgent extends Agent {
 
                 if (NegotiatorAgent.NEGOTIATION_PROTOCOL.equals(msg.getProtocol())) {
                     handleNegotiation(msg);
+                    return;
+                }
+                if (ReturnManager.RETURN_PROTOCOL.equals(msg.getProtocol())) {
+                    returnManager.handleReturnMessage(SellerAgent.this, msg, inventory, reservations);
                     return;
                 }
 
@@ -283,6 +288,7 @@ public class SellerAgent extends Agent {
                         }
                         if (carToSell != null) {
                             inventory.remove(carToSell);
+                            returnManager.recordSale(carToSell, msg.getSender().getLocalName());
                         }
                         reservations.remove(requestedCarId);
                     }

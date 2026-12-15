@@ -29,6 +29,8 @@ public class BuyerAgent extends Agent {
     private int requiredMinYear;
 
     private final Queue<Car> recommendedQueue = new LinkedList<>();
+    private boolean hasAttemptedReturn = false;
+    private List<Car> lastMarketSnapshot = Collections.emptyList();
 
     @Override
     protected void setup() {
@@ -89,7 +91,8 @@ public class BuyerAgent extends Agent {
                 List<Car> topCars = (List<Car>) response.getContentObject();
                 recommendedQueue.clear();
                 recommendedQueue.addAll(topCars);
-                ReputationAndTrendHelper.reorderRecommendedQueueByReputation(this, recommendedQueue);
+                this.lastMarketSnapshot = new ArrayList<>(topCars);
+                McdaRankingHelper.rankRecommendationsWithMcda(this, recommendedQueue, requiredEngine);
 
                 synchronized (System.out) {
                     System.out.println("[" + getLocalName() + "] Odebrano TOP " + topCars.size()
@@ -174,10 +177,8 @@ public class BuyerAgent extends Agent {
             send(cfp);
 
             Map<String, Double> sellerReputations = ReputationAndTrendHelper.fetchSellerReputations(this);
-            Car bestCar = null;
-            AID bestSeller = null;
-            double bestTotalCost = Double.MAX_VALUE;
-            double bestEffectiveCost = Double.MAX_VALUE;
+            List<Car> affordableOffers = new ArrayList<>();
+            Map<String, AID> sellerByCarId = new HashMap<>();
             MessageTemplate mt = MessageTemplate.MatchConversationId(convId);
 
             for (int i = 0; i < result.length; i++) {
@@ -192,23 +193,19 @@ public class BuyerAgent extends Agent {
                         continue;
                     }
 
-                    double effectiveCost = ReputationAndTrendHelper.computeEffectiveCost(offeredCar, sellerReputations);
-                    if (effectiveCost < bestEffectiveCost ||
-                            (Double.compare(effectiveCost, bestEffectiveCost) == 0 &&
-                                    (totalCost < bestTotalCost ||
-                                            (Double.compare(totalCost, bestTotalCost) == 0 &&
-                                                    (bestCar == null || offeredCar.getCena() < bestCar.getCena()))))) {
-                        bestEffectiveCost = effectiveCost;
-                        bestTotalCost = totalCost;
-                        bestCar = offeredCar;
-                        bestSeller = reply.getSender();
-                    }
+                    affordableOffers.add(offeredCar);
+                    sellerByCarId.put(offeredCar.getId(), reply.getSender());
                 }
             }
 
-            if (bestCar != null && bestSeller != null) {
-                ReputationAndTrendHelper.logOfferChoice(this, bestCar, sellerReputations);
-                executeNegotiationAndPurchase(bestCar, bestSeller, convId);
+            if (!affordableOffers.isEmpty()) {
+                this.lastMarketSnapshot = new ArrayList<>(affordableOffers);
+                Car bestCar = McdaRankingHelper.selectBestOfferWithMcda(
+                        this, affordableOffers, requiredEngine, sellerReputations);
+                AID bestSeller = (bestCar != null) ? sellerByCarId.get(bestCar.getId()) : null;
+                if (bestCar != null && bestSeller != null) {
+                    executeNegotiationAndPurchase(bestCar, bestSeller, convId);
+                }
             } else {
                 failedRounds++;
                 synchronized (System.out) {
@@ -297,7 +294,23 @@ public class BuyerAgent extends Agent {
                 tx.put("totalCost", finalTotalCost);
                 tx.put("remainingBudget", budget);
                 tx.put("timestamp", new Date());
-                DataService.sendToElastic("transactions", UUID.randomUUID().toString(), tx);
+                String txId = UUID.randomUUID().toString();
+                tx.put("status", "COMPLETED");
+                DataService.sendToElastic("transactions", txId, tx);
+
+                boolean returned = McdaRankingHelper.handleOptionalReturn(
+                        this, seller, car, negotiatedPrice, finalTotalCost,
+                        lastMarketSnapshot, txId, hasAttemptedReturn);
+                if (returned) {
+                    hasAttemptedReturn = true;
+                    purchasedCount--;
+                    budget += finalTotalCost;
+                    synchronized (System.out) {
+                        System.out.println("<<< [" + getLocalName() + "] Zaktualizowano stan po zwrocie | Kupionych: "
+                                + purchasedCount + "/" + TARGET_PURCHASES + " | Budżet: " + Math.round(budget) + " PLN");
+                    }
+                    return;
+                }
 
                 int rating = ReputationAndTrendHelper.computeTransactionRating(car, negotiatedPrice, rand);
                 ReputationAndTrendHelper.submitSellerRating(this, seller.getLocalName(), car, negotiatedPrice, rating);
